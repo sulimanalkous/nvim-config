@@ -31,8 +31,13 @@ end
 
 require("vim-options")
 require("quickfix")
+-- .c3i files (C3 interface files) get their own filetype, parsed with the C3
+-- grammar: without this nvim does not know "c3i" and :checkhealth warns.
+vim.filetype.add({ extension = { c3i = "c3i" } })
+vim.treesitter.language.register("c3", "c3i")
 require("c3") -- after quickfix: overrides c3 makeprg for loose files
-require("lazy").setup("plugins")
+-- No plugin here needs luarocks; turning it off silences the hererocks error in :checkhealth.
+require("lazy").setup("plugins", { rocks = { enabled = false } })
 
 -- After the plugins are loaded: apply the saved theme and map <leader>tt.
 require("theme").setup()

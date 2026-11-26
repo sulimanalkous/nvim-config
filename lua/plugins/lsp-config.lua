@@ -69,43 +69,31 @@ return {
           cmd = { "zls" },
           root_markers = { "build.zig", "build.zig.zon", ".git" },
         },
-        -- C3: c3lsp started through bin/c3lsp-fresh (in this repo), which
-        -- clears c3lsp's stdlib cache first: c3lsp 0.5.0 reloads that cache
-        -- without function parameters, so hover would show "fn printfn()".
-        -- c3lsp is found on PATH or in ~/.local/bin (where bootstrap.sh puts
-        -- it); without it the entry is skipped like any missing server.
-        -- c3c and its stdlib are passed in so hover/completion reach std::.
+        -- C3: c3_ls (github.com/ManuLinares/c3_ls) — the one C3 server that
+        -- actually reports compile errors (`c3c build` based). c3lsp answers
+        -- hover/completion but publishes no diagnostics, so it is NOT used.
+        -- c3_ls takes `--compiler-path`; c3c is passed so it uses the same
+        -- compiler (and stdlib) as the shell.
+        -- (Key stays "c3_lsp": lua/c3.lua matches on that client name.)
         c3_lsp = (function()
-          local bin = vim.fn.exepath("c3lsp")
-          if bin == "" and vim.fn.executable(vim.fn.expand("~/.local/bin/c3lsp")) == 1 then
-            bin = vim.fn.expand("~/.local/bin/c3lsp")
+          local function find(name)
+            local p = vim.fn.exepath(name)
+            if p ~= "" then return p end
+            local home = vim.fn.expand("~/.local/bin/" .. name)
+            if vim.fn.executable(home) == 1 then return home end
+            return nil
           end
-          if bin == "" then
-            return { cmd = { "c3lsp" } } -- not installed: skipped below
+          local bin = find("c3_ls")
+          if not bin then
+            return { cmd = { "c3_ls" } } -- not installed: skipped below
           end
-          local cmd = { vim.fs.joinpath(vim.fn.stdpath("config"), "bin", "c3lsp-fresh") }
+          local cmd = { bin }
           local c3c = vim.fn.exepath("c3c")
           if c3c ~= "" then
-            -- -c3c-path is the binary itself; -stdlib-path is the folder that
-            -- holds std/ (c3lsp appends "std"). Release archives keep it in
-            -- <c3c dir>/lib, a cmake install (brew) in <prefix>/lib/c3.
-            local candidates = {}
-            for _, path in ipairs({ vim.fn.resolve(c3c), c3c }) do
-              local dir = vim.fs.dirname(path)
-              table.insert(candidates, vim.fs.joinpath(dir, "lib"))
-              table.insert(candidates, vim.fs.joinpath(dir, "..", "lib", "c3"))
-            end
-            vim.list_extend(cmd, { "-c3c-path", vim.fn.resolve(c3c) })
-            for _, lib in ipairs(candidates) do
-              if vim.fn.isdirectory(vim.fs.joinpath(lib, "std")) == 1 then
-                vim.list_extend(cmd, { "-stdlib-path", vim.fs.normalize(lib) })
-                break
-              end
-            end
+            vim.list_extend(cmd, { "--compiler-path", vim.fn.resolve(c3c) })
           end
           return {
             cmd = cmd,
-            cmd_env = { C3_LSP_BIN = bin },
             filetypes = { "c3", "c3i" },
             -- Use the c3c project root when there is one; for a loose file
             -- (learning, no project.json) use the file's own folder, so the

@@ -1,9 +1,12 @@
--- Error checking for loose C3 files (no project.json), e.g. learning files.
+-- Error checking with c3c itself (`compile-only -C`: lex, parse and type-check,
+-- writes no files), on open and save. This is the only source of semantic
+-- errors: c3_ls only runs `c3c build`, and build never compiles a `source-lib`
+-- target; c3lsp publishes no diagnostics at all.
 --
--- c3lsp only reports errors by running `c3c build`, which needs a project.
--- For a file outside any project, run `c3c compile-only -C <file>` (lex, parse
--- and type-check only, writes no files) on open and save and show its errors
--- as diagnostics. Inside a project this does nothing; c3lsp handles errors.
+-- Loose file (no project.json): check that file alone. Project file: check the
+-- buffer's text as a temp copy together with the project's own sources (a file
+-- alone cannot see its neighbours), with the dependency paths from
+-- `c3c project view` as --libdir/--lib, since compile-only ignores project.json.
 local ns = vim.api.nvim_create_namespace("c3_single_file")
 
 local function in_project(bufnr)
@@ -16,31 +19,93 @@ local severity = {
   note = vim.diagnostic.severity.INFO,
 }
 
+-- Absolute --libdir/--lib flags for a project root; empty if c3c says nothing.
+local function link_flags(root)
+  local ok, res = pcall(function()
+    return vim.system({ "c3c", "project", "view" }, { text = true, cwd = root }):wait()
+  end)
+  if not ok or not res or res.code ~= 0 then
+    return {}
+  end
+  local out = (res.stdout or "") .. (res.stderr or "")
+  local flags = {}
+  -- `c3c project view` writes "*none*" for an empty list; passing that on, or
+  -- leaving its flag behind, makes c3c choke before it checks any file.
+  local function add(label, flag)
+    for item in (out:match(label .. ": ([^\r\n]*)") or ""):gmatch("[^,]+") do
+      item = vim.trim(item)
+      if item ~= "" and not item:match("%*") then
+        if flag == "--libdir" and item:sub(1, 1) ~= "/" then
+          item = vim.fs.joinpath(root, item)
+        end
+        vim.list_extend(flags, { flag, item })
+      end
+    end
+  end
+  add("c3l library search paths", "--libdir")
+  add("c3l library dependencies", "--lib")
+  return flags
+end
+
+-- Diagnostics for `want` only, from c3c's "file:line:col: kind: message" lines.
+local function report(bufnr, out, want)
+  local diags = {}
+  want = vim.fn.fnamemodify(want, ":p")
+  for line in out:gmatch("[^\n]+") do
+    local path, lnum, col, kind, msg = line:match("^(.-):(%d+):(%d+): (%a+): (.*)$")
+    if path and severity[kind] and vim.fn.fnamemodify(path, ":p") == want then
+      table.insert(diags, {
+        lnum = tonumber(lnum) - 1,
+        col = tonumber(col) - 1,
+        severity = severity[kind],
+        message = msg,
+        source = "c3c",
+      })
+    end
+  end
+  if vim.api.nvim_buf_is_valid(bufnr) then
+    vim.diagnostic.set(ns, bufnr, diags)
+  end
+end
+
+-- The command to check `bufnr`, plus the file its errors should be mapped onto
+-- (a temp copy for project files) and the temp file to remove afterwards.
+local function check_command(bufnr, file)
+  local root = vim.fs.root(bufnr, { "project.json", "manifest.json" })
+  if not root then
+    return { "c3c", "compile-only", "-C", file }, file, nil, vim.fs.dirname(file)
+  end
+  local tmp = vim.fn.tempname() .. ".c3"
+  local text = vim.api.nvim_buf_get_lines(bufnr, 0, -1, false)
+  if vim.fn.writefile(text, tmp) ~= 0 then
+    return nil
+  end
+  local me = vim.fn.fnamemodify(file, ":p")
+  local cmd = { "c3c", "compile-only", "-C", tmp }
+  vim.list_extend(cmd, link_flags(root))
+  for _, other in ipairs(vim.fn.globpath(root, "{src,test}/**/*.c3", false, true)) do
+    if vim.fn.fnamemodify(other, ":p") ~= me then
+      table.insert(cmd, other)
+    end
+  end
+  return cmd, tmp, tmp, root
+end
+
 local function check(bufnr)
   local file = vim.api.nvim_buf_get_name(bufnr)
-  if file == "" or in_project(bufnr) or vim.fn.executable("c3c") == 0 then
+  if file == "" or vim.fn.executable("c3c") == 0 then
     vim.diagnostic.reset(ns, bufnr)
     return
   end
-  vim.system({ "c3c", "compile-only", "-C", file }, { text = true, cwd = vim.fs.dirname(file) }, function(res)
+  local cmd, want, tmp, cwd = check_command(bufnr, file)
+  if not cmd then
+    return
+  end
+  vim.system(cmd, { text = true, cwd = cwd }, function(res)
     vim.schedule(function()
-      local out = (res.stdout or "") .. (res.stderr or "")
-      local diags = {}
-      for line in out:gmatch("[^\n]+") do
-        -- "/path/file.c3:8:13: error: You cannot cast 'String' to 'int'."
-        local path, lnum, col, kind, msg = line:match("^(.-):(%d+):(%d+): (%a+): (.*)$")
-        if path and severity[kind] and vim.fn.fnamemodify(path, ":p") == vim.fn.fnamemodify(file, ":p") then
-          table.insert(diags, {
-            lnum = tonumber(lnum) - 1,
-            col = tonumber(col) - 1,
-            severity = severity[kind],
-            message = msg,
-            source = "c3c",
-          })
-        end
-      end
-      if vim.api.nvim_buf_is_valid(bufnr) then
-        vim.diagnostic.set(ns, bufnr, diags)
+      report(bufnr, (res.stdout or "") .. (res.stderr or ""), want)
+      if tmp then
+        vim.fn.delete(tmp)
       end
     end)
   end)

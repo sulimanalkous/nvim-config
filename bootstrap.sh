@@ -2,7 +2,7 @@
 # One-time setup for this nvim config: installs the LSP servers and
 # formatters it looks for, using your system / language package managers
 # (MacPorts or brew, apt, pkg, npm, gem, rustup) — no mason. Tools no package
-# manager carries (zls, C3, c3lsp) come from their official releases, pinned
+# manager carries (zls, C3, c3_ls) come from their official releases or source, pinned
 # below, into ~/.local. This is what makes the config work on Linux, macOS
 # AND FreeBSD.
 #
@@ -87,13 +87,13 @@ fi
 # zls   -> official release; its version must match zig's (0.16 <-> 0.16)
 # c3c   -> official release (includes c3fmt and the stdlib), not brew: brew
 #          ships no c3fmt and MacPorts has no c3 at all
-# c3lsp -> built from source with Go at the commit known to work; the last
-#          tagged release (0.4.0) is too old for C3 0.8
+# c3_ls -> built from source with c3c (~/apps/c3_ls, update: git pull &&
+#          c3c build c3_ls -O2); the same server c3lang's VS Code plugin uses
 # Everything lands in ~/.local/opt and is linked into ~/.local/bin, which
 # nvim adds to its PATH on its own (init.lua).
 ZLS_VERSION="0.16.0"
-C3_VERSION="v0.8.5_1"
-C3LSP_COMMIT="725b25e1018949b3c205045bb4c3b7f850227ef2"
+# latest-prerelease-tag = newest master build; c3-http needs 0.8.7+ (0.8.6 is too old).
+C3_VERSION="latest-prerelease-tag"
 
 BIN="$HOME/.local/bin"
 OPT="$HOME/.local/opt"
@@ -146,27 +146,15 @@ if ! have c3c && [ "$OS" != "freebsd" ]; then
   fi
 fi
 
-if ! have c3lsp && [ ! -x "$BIN/c3lsp" ]; then
-  if ! have go; then
-    say "Installing Go (needed once, to build c3lsp)..."
-    case "$OS" in
-      macos)   if have port; then sudo port install go; else brew install go; fi ;;
-      linux)   sudo apt-get install -y golang-go ;;
-      freebsd) sudo pkg install -y go ;;
-    esac
+if ! have c3_ls && [ ! -x "$BIN/c3_ls" ] && have c3c; then
+  say "Building c3_ls from source (~/apps/c3_ls)..."
+  src="$HOME/apps/c3_ls"
+  if [ ! -d "$src" ]; then
+    mkdir -p "$HOME/apps" && git clone -q https://github.com/ManuLinares/c3_ls "$src"
   fi
-  if have go; then
-    say "Building c3lsp ($(printf %.7s "$C3LSP_COMMIT"))..."
-    src="$(mktemp -d)"
-    git -C "$src" init -q &&
-      git -C "$src" fetch -q --depth 1 https://github.com/pherrymason/c3-lsp.git "$C3LSP_COMMIT" &&
-      git -C "$src" checkout -q FETCH_HEAD &&
-      go build -C "$src/server/cmd/lsp" -o "$BIN/c3lsp" ||
-      echo "!! c3lsp build failed"
-    rm -rf "$src"
-  else
-    echo "!! Go not found — install it and re-run to build c3lsp."
-  fi
+  (cd "$src" && c3c build c3_ls -O2) &&
+    ln -sf "$src/build/c3_ls" "$BIN/c3_ls" ||
+    echo "!! c3_ls build failed"
 fi
 
 # --- c3doc / zdoc ------------------------------------------------------------

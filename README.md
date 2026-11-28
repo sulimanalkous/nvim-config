@@ -47,7 +47,7 @@ it just starts working on the next launch.
 |---|---|---|
 | Lua | `lua-language-server` | MacPorts / brew / apt / pkg (in `bootstrap.sh`) |
 | Zig | `zls` | `zig` from MacPorts / brew; `zls` release, pinned (in `bootstrap.sh`) |
-| C3 | `c3lsp` + `c3c` | C3 release (with `c3fmt`) + `c3lsp` built with Go (in `bootstrap.sh`) |
+| C3 | `c3_ls` + `c3c` | C3 prerelease (with `c3fmt`) + `c3_ls` built from source with c3c (in `bootstrap.sh`) |
 | Rust | `rust-analyzer` | `rustup component add rust-analyzer` |
 | Python | `pyright` | `npm i -g pyright` |
 | JavaScript/TypeScript | — | formatting only, via `prettier` |

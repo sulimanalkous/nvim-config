@@ -22,7 +22,7 @@ if not (vim.uv or vim.loop).fs_stat(lazypath) then
 end
 vim.opt.rtp:prepend(lazypath)
 
--- bootstrap.sh installs zls, c3c, c3fmt and c3lsp into ~/.local/bin. Make
+-- bootstrap.sh installs zls, c3c, c3fmt and c3_ls into ~/.local/bin. Make
 -- sure nvim sees them even when the shell's PATH doesn't include it.
 local local_bin = vim.fn.expand("~/.local/bin")
 if not vim.tbl_contains(vim.split(vim.env.PATH or "", ":"), local_bin) then
